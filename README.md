@@ -46,7 +46,7 @@ Unretained, strict JSON, under `renewvan/heater/<id>/`: `set` (`true` start / `f
 1-30), `power_level/set` (integer 0-9), `thermostat/set` (`true`/`false`: `wait_mode` 1 or 2; Thermostat is
 a temperature mode that stops the burner above the setpoint instead of only turning it down).
 `ventilating/set` (`true` starts fan-only from off at the read power level, `false` stops) is
-**not yet bench-verified**. `clear_error/set` (`true` only) is **refused** (one WARNING, no frame
+bench-verified (2026-11-30). `clear_error/set` (`true` only) is **refused** (one WARNING, no frame
 sent) while `[device] clear_error_frame` is empty, the default. Set to a frame captured from the
 panel (`docs/bench-clear-error.md`), it sends that frame only from `off` with a non-zero
 `error_code`, is confirmed by `error_code` 0, is retried once, and if the heater leaves `off`
@@ -58,7 +58,7 @@ retried, every command but a repeated stop is rejected (`a stop is in progress`)
 write can never silently abandon a stop the heater ignored. At most one command sends a frame
 per poll: a command that sent one defers the rest of the queue, in order, to the next poll,
 which reads the heater's answer first — a duplicate delivery can never send a second frame; the
-`3.35`/`3.4` phase defaults are unverified.
+`3.35`/`3.4` phases are bench-verified (2026-11-30).
 off: it flips the switch for this run only and republishes `commands_enabled`; a restart returns to
 `config.ini`. A rejected or unconfirmed command is logged at WARNING with the command and phase; there is
 no reply topic. Stop is retried at most 3 times, 3 polls apart, then one ERROR, and is never gated
@@ -137,23 +137,29 @@ out of git): a power-9 burn, a drop to power 1 while running, a stop from `3.0`,
 - Stop from `standby`: 3.5 went straight to 0.1 (no 4.0).
 - A cold start (5 C) failed its first ignition (2.2, 2.6) and lit on the second (2.3), as designed.
 
+Verified on the same heater (2026-11-30, second session, human present):
+
+- `ventilating/set`: the `0x23` frame went to 3.35 (byte 9 = 8), fan about 3000 rpm, no fuel pump or
+  glow plug, cold air at the outlet; `false` went straight back to 0.1. While fan-only runs the
+  heater reports its work-time bytes as `ff ff` and puts the stored `01 00` back by itself after.
+- Early stop: a stop during 2.2, with the pump running, went to the 4.0 purge and 0.1 in 80 s.
+- Regulation on the external probe: External mode, setpoint 20, probe at 8 C ran at full power; the
+  probe warmed by hand to about 30 C paused it (3.4) at once.
+- Stop from 3.4: switched to the 4.0 purge, then 0.1, error 0.
+- Setpoint bounds: the heater stores 1 and 30; the Driver refuses 0 and 31 before sending.
+- Error 30 on purpose: running, unpolled from the Driver, it shut itself down within about 8 minutes
+  (0.1, error 30, status byte 10 = 8). A 12 V power cycle cleared it.
+
 Still unverified; each is blocked or refused until a human-present bench check:
 
-- status codes `3.35` (fan-only) and `3.4` (kept as flagged defaults), and the `0x23` ventilate frame
-  behind `ventilating/set`, so the first real send needs a human-present bench check;
 - the `0x0D` unblock (never sent on its own) and the `clear_error` frame (refused until
   `clear_error_frame` is set from a capture; procedure in `docs/bench-clear-error.md`). A remote
   `0x03` stop from `off` does not clear error 30 (2026-11-13);
-- the 1-30 setpoint bounds;
-- stop from 3.4 (the purge before standby);
-- stop during `1.x`/`2.x` (early stop);
 - what a rejected frame looks like (none seen; the heater has no NACK);
 - error byte versus displayed code (`0x1E` = 30 is High confidence from the manual, wire equals
   display is Medium; the vendor table names 20 and 30 both "no connection");
 - which pump pair is commanded and which measured (equal in every poll seen), and the pump above
   2.56 Hz (not reached at power 9);
-- regulation on the external probe (`external_temperature` mode) in a burn: the DIY probe reads
-  (2026-11-30, about 1 C below the cabin DS18B20) but no run regulated on it yet;
 - whether any `wait_mode` is the Comfort Control's fan-off Thermostat ("shuts off the combustion
   process and ventilation", §3.3): 1 keeps the fan on, 2 and 3 keep burning (above). A longer
   `wait_mode` 3 run, or the PU-27's settings bytes (`docs/bench-pu27-settings.md`), may still find it.
