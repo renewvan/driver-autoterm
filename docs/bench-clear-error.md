@@ -30,7 +30,16 @@ So for Part A the adapter must only listen:
 - adapter **TX disconnected**.
 
 The sniffer then sees the panel's requests, which is where the clear frame is, but not the heater's
-replies. Afterwards disconnect the panel, wire the adapter back as before (TX and RX), start the
+replies.
+
+Lessons from 2026-11-30 (capture not achieved): the adapter must **tee** onto the panel's transmit
+wire, never replace a panel wire. With either panel data wire disconnected from the heater the panel
+sits at "Starting"/"Connecting" and keeps asking for the serial (`msg 04`) without progress, and the
+heater's replies are all the sniffer sees. On that heater the panel's green wire was its receive line
+(the adapter on it heard nothing) and white its transmit line. Prepare a Y-splice for white, join the
+adapter GND to the panel's GND, check that the panel shows the heater (not "Starting") **before**
+capturing, and keep adapter TX off the line. A panel that powers up with the heater may also start
+it: press its off button and let the purge finish before unplugging it. Afterwards disconnect the panel, wire the adapter back as before (TX and RX), start the
 Driver, and power-cycle the heater if the Driver logs `Heater did not report its settings` for
 more than a few seconds.
 
