@@ -58,3 +58,13 @@ def test_slow_poll_interval_only_warns(tmp_path: Path, caplog) -> None:
 
 def test_send_init_can_be_enabled(tmp_path: Path) -> None:
     assert _load(tmp_path, "[device]\nsend_init = true\n").device.send_init is True
+
+
+def test_baud_rate_defaults_to_the_air_2d_and_accepts_2400(tmp_path: Path) -> None:
+    assert load_config().device.baud_rate == 9600
+    assert _load(tmp_path, "[device]\nbaud_rate = 2400\n").device.baud_rate == 2400
+
+
+def test_unsupported_baud_rate_stops_startup(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        _load(tmp_path, "[device]\nbaud_rate = 4800\n")

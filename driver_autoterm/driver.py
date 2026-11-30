@@ -30,11 +30,14 @@ from driver_autoterm.protocol import (
     MSG_STOP,
     MSG_VENTILATE,
     MSG_VERSION,
+    COARSE_PHASES,
+    STATUS_LEN_SHORT,
     Settings,
     Status,
     encode_settings,
     parse_settings,
     parse_status,
+    parse_version,
 )
 from driver_autoterm.publisher import Publisher
 
@@ -55,6 +58,7 @@ LIVE_FIELDS = (
     "phase",
     "status_code",
     "error_code",
+    "error_name",
     "internal_temperature_c",
     "heater_temperature_c",
     "external_temperature_c",
@@ -145,6 +149,8 @@ class HeaterDriver:
         self._sent_in_drain = False
         self._unknown_codes: set[str] = set()
         self._last_settings_raw: bytes | None = None
+        self._identified = False  # the version and frame family are logged once per process
+        self._short_status = False  # a 10-byte (AIR 4D family) status was seen
         self._started_at = clock()
         self._reset_link_state()
         self._last_valid: float | None = None
@@ -260,19 +266,37 @@ class HeaterDriver:
         status = self._read_status()
         if status is not None:
             self._synced = True
+            self._identify(link)
         return status
+
+    def _identify(self, link: HeaterLink) -> None:
+        """Log the heater's firmware and status-frame family once per process (read-only 0x06)."""
+        if self._identified:
+            return
+        self._identified = True
+        reply = link.transact(MSG_VERSION)
+        version = parse_version(reply.payload) if reply is not None else None
+        family = "AIR 4D family, untested" if self._short_status else "AIR 2D family"
+        logger.info(
+            "Heater firmware %s; %s status frame (%s)",
+            version or "unknown",
+            STATUS_LEN_SHORT if self._short_status else 19,
+            family,
+        )
 
     def _read_status(self) -> Status | None:
         reply = self._ensure_link().transact(MSG_STATUS)
         if reply is None:
             return None
+        logger.debug("status %s", reply.payload.hex(" "))
         status = parse_status(reply.payload)
         if status is None:
             logger.warning(
-                "Discarding status reply with %d-byte payload (expected 19; wrong heater model?)",
+                "Discarding status reply with %d-byte payload (expected 19 or 10; unknown model?)",
                 len(reply.payload),
             )
             return None
+        self._short_status = len(reply.payload) == STATUS_LEN_SHORT
         self._status = status
         return status
 
@@ -284,22 +308,32 @@ class HeaterDriver:
 
     # --- publishing -----------------------------------------------------------------
     def _phase(self, status: Status) -> str | None:
+        """The phase commands are gated on: the major.minor table only, None when unmapped."""
         phase = map_phase(status.major, status.minor)
-        if phase is None:
-            if status.status_code not in self._unknown_codes:
-                self._unknown_codes.add(status.status_code)
-                logger.warning(
-                    "Unknown status code %s: publishing an empty phase", status.status_code
-                )
+        if phase is None and status.status_code not in self._unknown_codes:
+            self._unknown_codes.add(status.status_code)
+            logger.warning(
+                "Unknown status code %s (state byte %d): publishing phase %s, commands gated",
+                status.status_code,
+                status.state,
+                COARSE_PHASES.get(status.state) or "empty",
+            )
         return phase
+
+    def _published_phase(self, status: Status) -> str | None:
+        """The phase shown: an unmapped code falls back on the coarse state byte. Display only, so
+        the byte can never unlock a command; COARSE_PHASES has no entry for 0 (off), which is also
+        what any heater sends there by default."""
+        return self._phase(status) or COARSE_PHASES.get(status.state)
 
     def _publish_live(self) -> None:
         s = self._status
         assert s is not None
         values: dict[str, object | None] = {
-            "phase": self._phase(s),  # None publishes an empty retained value
+            "phase": self._published_phase(s),  # None publishes an empty retained value
             "status_code": s.status_code,
             "error_code": s.error_code,
+            "error_name": s.error_name,
             "internal_temperature_c": s.internal_temperature_c,
             "heater_temperature_c": s.heater_temperature_c,
             "external_temperature_c": s.external_temperature_c,
@@ -434,6 +468,9 @@ class HeaterDriver:
         """Fan-only (status 3.35), from off only, at the power level the heater reported."""
         if phase != "off":
             raise Rejected(f"cannot ventilate from phase {phase}")
+        if self._short_status:
+            # The AIR 4D's fan-only frame is reported with a 1-byte payload, not this 4-byte one.
+            raise Rejected("fan-only frame is not known for this heater model (10-byte status)")
         level = self._fresh_settings().power_level
         self._send_pending(
             lambda: self._send(MSG_VENTILATE, bytes([0xFF, 0xFF, level, 0xFF])),
@@ -627,7 +664,9 @@ def run(config: AppConfig) -> None:
     info = build_info(os.environ.get("DRIVER_VERSION"), read_board_serial())
     publisher = Publisher(config.mqtt, info)
     driver = HeaterDriver(
-        config.device, publisher, lambda: open_serial(config.device.serial_device)
+        config.device,
+        publisher,
+        lambda: open_serial(config.device.serial_device, config.device.baud_rate),
     )
     publisher.connect()
     driver.start()

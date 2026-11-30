@@ -78,11 +78,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default="/dev/ttyAUTOTERM")
     parser.add_argument("--seconds", type=float, default=120.0)
     parser.add_argument("--raw", action="store_true", help="also print every chunk as read")
+    parser.add_argument("--baud", type=int, choices=(9600, 2400), default=BAUD_RATE)
     args = parser.parse_args(argv)
 
     import serial
 
-    port = serial.Serial(args.device, BAUD_RATE, timeout=0.05)  # opened for reading only
+    port = serial.Serial(args.device, args.baud, timeout=0.05)  # opened for reading only
     frames: list[Frame] = []
     frame_parser = FrameParser()
     read_total = 0

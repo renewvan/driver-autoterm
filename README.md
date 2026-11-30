@@ -17,15 +17,24 @@ There is no simulated backend; Demo mode covers the no-hardware case.
 All under `renewvan/heater/<id>/`, retained, JSON. Unknown is an empty retained payload.
 
 - Identity, once: `driver`, `name` (omitted when empty), `commands_enabled`.
-- Live, every poll: `phase`, `status_code`, `error_code`, `internal_temperature_c`,
-  `heater_temperature_c` (byte - 15), `external_temperature_c` (absent on the `0x7F` sentinel),
-  `voltage_v`, `fan_rpm` (byte x 60), `fuel_pump_hz` (byte / 100), `ventilating` (`true` only for
-  status 3.35), and `mode`, `setpoint_c`, `power_level`, `thermostat` (read back from the heater,
-  never cached).
+- Live, every poll: `phase`, `status_code`, `error_code`, `error_name` (absent for 0 or a code not
+  in the table, see below), `internal_temperature_c`, `heater_temperature_c` (bytes 7-8 in kelvin -
+  273; absent outside -55..240), `external_temperature_c` (absent on the `0x7F` sentinel),
+  `voltage_v`, `fan_rpm` (byte 12 x 60), `fuel_pump_hz` (bytes 13-14 / 100), `ventilating` (`true`
+  only for status 3.35), and `mode`, `setpoint_c`, `power_level`, `thermostat` (read back from the
+  heater, never cached).
+- An unmapped status code publishes `phase` from the coarse state byte 9 (1 starting, 4 running,
+  5 shutting down, 6 standby, 8 running), else no phase. It is display only: commands stay gated
+  as for an unknown code.
+- `error_name` follows the fault table Autoterm unified across Planar/AIR heaters in 2015 (Planar
+  repair manual, Autoterm Test's AIR 2D profile): 13 no ignition, 15 low and 12 high voltage, 20 and
+  30 no connection, 17 fuel pump, 27/28 fan, 33 locked, and the rest in `ERROR_NAMES`
+  (`protocol.py`).
 - `phase` is `standby` for status 3.4 (burner off, purging) and 3.5 (waiting): the Thermostat
   pause, after which the heater re-ignites by itself. A stop goes 4.0 (`shutting_down`) then 0.x.
 - `thermostat` is `true` for `wait_mode` 1, `false` for 2 and absent for any other value (0 on a
-  heater where it was never set). While running in a temperature mode the heater rewrites
+  heater where it was never set). `true` is the panel's Heat + ventilation (bench 2026-11-30): the
+  burner pauses above the setpoint (`standby`) while the fan keeps blowing. While running in a temperature mode the heater rewrites
   `power_level` with the level it is burning at.
 - `runtime_s` is not published: no verified source byte.
 - After `stale_after_s` without a valid status, all live fields are cleared.
@@ -71,6 +80,23 @@ bootstrap; see the hub docs (udev section) rather than a hand-written rule here.
 
 Copy `config.ini.example` to `config.ini`, set `[mqtt] host`, and decide on `commands_enabled`.
 
+### Heater models
+
+| Model | `baud_rate` | Status frame | State |
+|---|---|---|---|
+| AIR 2D / Planar 2D | 9600 (default) | 19 bytes | the heater this Driver is verified on |
+| AIR 4D / Planar 44D | 2400 (third-party report) | 10 bytes | telemetry decoded, never run here |
+| AIR 8D / 9D | unknown | unknown | no public capture found |
+| Flow 5D / Binar 5S (liquid) | 2400 | 18 bytes | not supported: other fields and commands |
+
+The frame family is told by the status length; the Driver logs it with the heater's firmware once
+at startup (`Heater firmware 2.1.3.5 (black box 3); 19 status frame (AIR 2D family)`, read-only
+`0x06`). On a 10-byte heater `fan_rpm` and `fuel_pump_hz` are absent and `ventilating/set` is
+refused (its fan-only frame is reported with a different payload). Start and settings writes use
+the AIR 2D frames; one report says an AIR 4D wants the start sent twice, which the Driver does not
+do, so a single start that the heater ignores is retried once and then logged. Treat an AIR 4D as
+read-mostly until someone runs it with a human at the heater.
+
 ### A second heater
 
 Run a second Driver process with its own config: a distinct `[device] id`, `[mqtt] client_id` and
@@ -91,6 +117,26 @@ fan on, no fuel), and raising the setpoint re-ignited it (2.0 to 2.4) with no st
 stopped for a few minutes while it ran: it shut itself down with error 30 (no link) and kept that
 error after cooling to 0.1.
 
+Verified on the same heater (2026-11-30, human present, `docs/bench-status-bytes.md`; raw log kept
+out of git): a power-9 burn, a drop to power 1 while running, a stop from `3.0`, and a
+`heater_temperature` run with `wait_mode` 3 and then 1, ending with a stop from `3.5`.
+
+- `heater_temperature_c` (bytes 7-8 in kelvin) equals the internal sensor when cold, reached 161 C at
+  power 9 and fell through the purge.
+- Fuel pump: bytes 15-16 equalled 13-14 on every poll, ramps included; power 9 peaked at 1.5 Hz.
+- Fan: byte 11 is commanded (it drops at once on a level change or a stop), byte 12 measured.
+- Coarse state byte 9: 0 in 0.1, 1 in 1.0 and 2.0-2.4, 6 in 1.1 and 3.5, 4 in 3.0, 5 in 3.4 and 4.0.
+- Byte 17 is the glow plug (about 58 while it heats in 2.x and again during the shutdown purge, 0
+  otherwise).
+- `wait_mode` 1 is the panel's **Heat + ventilation**: in 3.5 the fan kept blowing (about 2400 rpm,
+  felt at the outlet). `wait_mode` 3 is not a fan-off pause: it kept burning at minimum (0.8 Hz,
+  2700 rpm) for 8 minutes with the heater's sensor 3 C above the setpoint. No fan-off Thermostat byte
+  is known. `thermostat` keeps its name (a contract change otherwise) and means "burner pauses at
+  the target, fan keeps running".
+- `power_level` and `wait_mode` writes take effect while running.
+- Stop from `standby`: 3.5 went straight to 0.1 (no 4.0).
+- A cold start (5 C) failed its first ignition (2.2, 2.6) and lit on the second (2.3), as designed.
+
 Still unverified; each is blocked or refused until a human-present bench check:
 
 - status codes `3.35` (fan-only) and `3.4` (kept as flagged defaults), and the `0x23` ventilate frame
@@ -99,24 +145,23 @@ Still unverified; each is blocked or refused until a human-present bench check:
   `clear_error_frame` is set from a capture; procedure in `docs/bench-clear-error.md`). A remote
   `0x03` stop from `off` does not clear error 30 (2026-11-13);
 - the 1-30 setpoint bounds;
-- stop from `standby` (3.4/3.5);
+- stop from 3.4 (the purge before standby);
 - stop during `1.x`/`2.x` (early stop);
 - what a rejected frame looks like (none seen; the heater has no NACK);
 - error byte versus displayed code (`0x1E` = 30 is High confidence from the manual, wire equals
-  display is Medium);
-- which fan byte is right (11 commanded, 12 measured; `fan_rpm` uses 12);
-- `external_temperature` mode and the probe reading (no probe installed);
-- **whether `wait_mode` 1 is Thermostat or Heat + ventilation.** The Comfort Control manual (§3.3,
-  06.2021 v1.20) says Thermostat "shuts off the combustion process and ventilation" at the target
-  (default: off at +1 °C, on again after a 2 °C drop), while Heat + ventilation shuts off combustion
-  and "start[s] to ventilate" until 5 °C below the target. In the 2026-11-13 run, `wait_mode` 1 sat in
-  3.5 with `fan_rpm` about 2400 and no fuel: that matches Heat + ventilation, unless the fan byte is
-  wrong (above). Check at the heater: in 3.5, is air still blowing? Then run `wait_mode` 3.
+  display is Medium; the vendor table names 20 and 30 both "no connection");
+- which pump pair is commanded and which measured (equal in every poll seen), and the pump above
+  2.56 Hz (not reached at power 9);
+- regulation on the external probe (`external_temperature` mode) in a burn: the DIY probe reads
+  (2026-11-30, about 1 C below the cabin DS18B20) but no run regulated on it yet;
+- whether any `wait_mode` is the Comfort Control's fan-off Thermostat ("shuts off the combustion
+  process and ventilation", §3.3): 1 keeps the fan on, 2 and 3 keep burning (above). A longer
+  `wait_mode` 3 run, or the PU-27's settings bytes (`docs/bench-pu27-settings.md`), may still find it.
 
 ## Finding the bytes of other modes
 
-Heat + ventilation (Comfort Control panel) is not offered: `wait_mode` 2 kept burning (Temperature),
-and 3 was never tried in a run. It may in fact be `wait_mode` 1 (see Unverified assumptions). Mode 2
+Heat + ventilation is `wait_mode` 1, offered as `thermostat` true. `wait_mode` 2 and 3 both keep
+burning at the setpoint; a fan-off Thermostat byte is not known (see Unverified assumptions). Mode 2
 (panel sensor) is stored but not exposed: it needs the panel's sensor.
 
 The settings (`0x02`) are re-read every 5 polls, so a change made on the panel is published within
