@@ -163,7 +163,8 @@ minute count is 256 min (4 h 16 min), so a long run might stop by itself.
 
 ## Part D: the room-temperature feed (`0x11`, mode 2)
 
-This answers the bench questions of hub ADR 0031 (proposed): does the heater regulate on a
+Hub ADR 0031 was rejected (2026-11-30) in favour of the external probe (mode 3), so Part D is kept
+only for a van without a probe. It answers that ADR's bench questions: does the heater regulate on a
 temperature sent to it as the panel's reading, and what does it do when the readings stop?
 
 The Driver cannot send `0x11`, so `tools/bench_room_feed.py` stands in for the panel for one run.
