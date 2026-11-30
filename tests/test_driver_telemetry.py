@@ -130,7 +130,7 @@ def test_error_code_does_not_change_phase(rig, major, minor, phase):
 def test_scaling(rig):
     h = rig.heater
     h.status, h.internal, h.external = [3, 0], 0xFB, 22  # internal -5 C
-    h.heater_byte, h.fan_byte, h.pump_byte, h.voltage_byte = 90, 70, 185, 132
+    h.heater_kelvin, h.fan_byte, h.pump_centihz, h.voltage_byte = 348, 70, 185, 132
     rig.poll()
     assert rig.value("internal_temperature_c") == -5
     assert rig.value("external_temperature_c") == 22
@@ -140,12 +140,76 @@ def test_scaling(rig):
     assert rig.value("voltage_v") == 13.2
 
 
-def test_ten_byte_status_is_a_failed_poll(make_rig, warnings):
+def test_heater_temperature_and_pump_are_16_bit(rig):
+    # Above 238 C the old `byte 8 - 15` wrapped; above 2.55 Hz the old single pump byte did.
+    rig.heater.status, rig.heater.heater_kelvin, rig.heater.pump_centihz = [3, 0], 0x01F5, 0x0140
+    rig.poll()
+    assert rig.value("heater_temperature_c") == 228
+    assert rig.value("fuel_pump_hz") == 3.2
+
+
+def test_heater_temperature_outside_the_schema_is_absent(rig):
+    rig.heater.heater_kelvin = 0xFFFF
+    rig.poll()
+    assert rig.value("heater_temperature_c") is None
+
+
+def test_ten_byte_status_publishes_air_4d_telemetry(make_rig):
     rig = make_rig()
     rig.heater.status_payload_len10 = True
     rig.poll()
-    assert rig.value("phase") is None
-    assert any("10-byte" in w for w in warnings())
+    assert rig.value("phase") == "off" and rig.value("internal_temperature_c") == 19
+    assert rig.value("heater_temperature_c") == 21
+    assert rig.value("fan_rpm") is None and rig.value("fuel_pump_hz") is None
+
+
+def test_ten_byte_status_refuses_ventilate(make_rig, warnings):
+    rig = make_rig()
+    rig.heater.status_payload_len10 = True
+    rig.poll()
+    rig.command("ventilating/set", True)
+    rig.poll()
+    assert rig.frames(0x23) == []
+    assert any("fan-only frame is not known" in w for w in warnings())
+
+
+def test_heater_firmware_is_logged_once(make_rig, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    rig = make_rig(send_init=False)
+    rig.poll(3)
+    lines = [r.getMessage() for r in caplog.records if "Heater firmware" in r.getMessage()]
+    assert lines == ["Heater firmware 2.1.3.4 (black box 3); 19 status frame (AIR 2D family)"]
+    assert len(rig.frames(0x06)) == 1
+
+
+@pytest.mark.parametrize(
+    "error,name",
+    [
+        (0, None),
+        (13, "No ignition after two start attempts"),
+        (30, "No connection to the control panel"),
+        (99, None),
+    ],
+)
+def test_error_name(rig, error, name):
+    rig.set_status(0, 1, error=error)
+    rig.poll()
+    assert rig.value("error_code") == error and rig.value("error_name") == name
+
+
+@pytest.mark.parametrize(
+    "state,phase", [(8, "running"), (6, "standby"), (5, "shutting_down"), (0, None)]
+)
+def test_unknown_code_shows_the_state_byte_phase_but_keeps_commands_gated(rig, state, phase):
+    rig.set_status(3, 9)
+    rig.heater.state_byte = state
+    rig.poll()
+    assert rig.value("phase") == phase and rig.value("status_code") == "3.9"
+    rig.command("set", True)
+    rig.poll()
+    assert rig.frames(0x01) == []
 
 
 def test_live_fields_cleared_after_stale_after_s(rig):
@@ -190,6 +254,7 @@ def test_published_values_validate_against_the_hub_schema(rig, code, wait_mode):
             "phase",
             "status_code",
             "error_code",
+            "error_name",
             "internal_temperature_c",
             "heater_temperature_c",
             "external_temperature_c",

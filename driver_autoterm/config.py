@@ -14,6 +14,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from driver_autoterm.link import BAUD_RATE, BAUD_RATES
 from driver_autoterm.protocol import MSG_SETTINGS, MSG_START, MSG_VENTILATE
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class DeviceConfig:
     send_init: bool
     # (msg, payload) sent for `clear_error/set`, from a bench capture; None refuses the command.
     clear_error_frame: tuple[int, bytes] | None = None
+    baud_rate: int = BAUD_RATE
 
 
 def parse_clear_error_frame(text: str) -> tuple[int, bytes] | None:
@@ -112,6 +114,7 @@ def load_config(
             stale_after_s=device.getfloat("stale_after_s", 5.0),
             send_init=device.getboolean("send_init", False),
             clear_error_frame=parse_clear_error_frame(device.get("clear_error_frame", "")),
+            baud_rate=device.getint("baud_rate", BAUD_RATE),
         ),
     )
     _validate(config.device)
@@ -119,6 +122,10 @@ def load_config(
 
 
 def _validate(device: DeviceConfig) -> None:
+    if device.baud_rate not in BAUD_RATES:
+        raise ValueError(
+            f"baud_rate must be one of {', '.join(map(str, BAUD_RATES))} (got {device.baud_rate})"
+        )
     if device.stale_after_s * 1000 < 3 * device.update_interval_ms:
         raise ValueError(
             "stale_after_s must be at least 3 x update_interval_ms "

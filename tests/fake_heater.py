@@ -32,9 +32,10 @@ class FakeHeater:
         self.internal = 19
         self.external = 0x7F
         self.voltage_byte = 134
-        self.heater_byte = 36
+        self.heater_kelvin = 294  # 21 C, bytes 7-8
         self.fan_byte = 0
-        self.pump_byte = 0
+        self.pump_centihz = 0  # bytes 13-14
+        self.state_byte = 0  # byte 9
         self.settings = bytes([1, 0, 4, 16, 0, 8])
         self.status_payload_len10 = False
         self.silent = False  # unplugged: nothing answers
@@ -108,17 +109,17 @@ class FakeHeater:
             self._reply(msg, self._status_payload())
 
     def _status_payload(self) -> bytes:
-        if self.status_payload_len10:
-            return bytes([0, 1, self.error, 29, 0x7F, 0, 125, 1, 65, 0])
-        p = bytearray(19)
+        p = bytearray(10 if self.status_payload_len10 else 19)
         p[0], p[1] = self.status
         p[2] = self.error
         p[3] = self.internal
         p[4] = self.external
         p[6] = self.voltage_byte
-        p[8] = self.heater_byte
-        p[11] = p[12] = self.fan_byte
-        p[14] = self.pump_byte
+        p[7], p[8] = self.heater_kelvin >> 8, self.heater_kelvin & 0xFF
+        p[9] = self.state_byte
+        if not self.status_payload_len10:
+            p[11] = p[12] = self.fan_byte
+            p[13], p[14] = self.pump_centihz >> 8, self.pump_centihz & 0xFF
         return bytes(p)
 
     def sent(self, msg: int) -> list[bytes]:

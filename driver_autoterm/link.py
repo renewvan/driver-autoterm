@@ -10,7 +10,8 @@ from driver_autoterm.protocol import Frame, FrameParser, build_frame
 
 logger = logging.getLogger(__name__)
 
-BAUD_RATE = 9600  # 8N1, fixed by the heater
+BAUD_RATE = 9600  # 8N1; the AIR 2D's rate. AIR 4D / Flow 5D units are reported at 2400.
+BAUD_RATES = (9600, 2400)
 
 
 class Stream(Protocol):
@@ -20,10 +21,10 @@ class Stream(Protocol):
     def close(self) -> None: ...
 
 
-def open_serial(device: str) -> Stream:
+def open_serial(device: str, baud_rate: int = BAUD_RATE) -> Stream:
     import serial
 
-    return serial.Serial(device, BAUD_RATE, timeout=0.05)
+    return serial.Serial(device, baud_rate, timeout=0.05)
 
 
 class HeaterLink:

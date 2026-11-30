@@ -516,7 +516,8 @@ def test_default_config_sends_no_init_frames_and_enabling_it_does(make_rig):
     off.poll()
     on = make_rig(send_init=True)
     on.poll()
-    assert {m for m, _ in off.heater.received} == {MSG_STATUS, MSG_SETTINGS}
+    # Only the read-only version query (0x06), once per process, joins the status and settings.
+    assert {m for m, _ in off.heater.received} == {MSG_STATUS, MSG_SETTINGS, 0x06}
     assert len(on.heater.received) > len(off.heater.received)
 
 
