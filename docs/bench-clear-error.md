@@ -120,7 +120,7 @@ minutes, and the heater shuts itself down with error 30 (`4.0`, then `0.1`).
    ```
 
 2. **Send it once**, with the heater off and the fault showing: publish `true` on
-   `renewvan/heater/air2d/clear_error/set` as the `command` account (the dashboard's).
+   `renewvan/entity/heater/air2d/clear_error/set` as the `command` account (the dashboard's).
 
 3. **Watch for 30 s.** Expected: the log line `Clearing error 30 with frame 0d`, then
    `error_code 0` within a few seconds, `phase off`, no fan, no fuel pump, no glow plug.

@@ -39,7 +39,7 @@ class MqttConfig:
 
 @dataclass(frozen=True)
 class DeviceConfig:
-    id: str  # topic path segment, e.g. renewvan/heater/<id>/...
+    id: str  # topic path segment, e.g. renewvan/entity/heater/<id>/...
     name: str  # empty = not published
     update_interval_ms: int
     serial_device: str
