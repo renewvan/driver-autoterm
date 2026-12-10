@@ -14,7 +14,9 @@ There is no simulated backend; Demo mode covers the no-hardware case.
 
 ## Topics published
 
-All under `renewvan/heater/<id>/`, retained, JSON. Unknown is an empty retained payload.
+All under `renewvan/entity/heater/<id>/`, retained, JSON. Unknown is an empty retained payload.
+The Driver's own `info` and `health` (`online`/`offline`, also the last will) are retained under
+`renewvan/driver/autoterm/` (hub ADR 0039).
 
 - Identity, once: `driver`, `name` (omitted when empty), `commands_enabled`.
 - Live, every poll: `phase`, `status_code`, `error_code`, `error_name` (absent for 0 or a code not
@@ -41,7 +43,7 @@ All under `renewvan/heater/<id>/`, retained, JSON. Unknown is an empty retained 
 
 ## Commands
 
-Unretained, strict JSON, under `renewvan/heater/<id>/`: `set` (`true` start / `false` stop),
+Unretained, strict JSON, under `renewvan/entity/heater/<id>/`: `set` (`true` start / `false` stop),
 `mode/set` (`"heater_temperature"`, `"external_temperature"`, `"power"`), `setpoint_c/set` (integer
 1-30), `power_level/set` (integer 0-9), `thermostat/set` (`true`/`false`: `wait_mode` 1 or 2; Thermostat is
 a temperature mode that stops the burner above the setpoint instead of only turning it down).

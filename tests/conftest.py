@@ -34,12 +34,12 @@ class Rig:
             self.driver.poll()
 
     def value(self, name: str):
-        raw = self.pub.retained[f"renewvan/heater/air2d/{name}"]
+        raw = self.pub.retained[f"renewvan/entity/heater/air2d/{name}"]
         return None if raw == "" else json.loads(raw)
 
     def command(self, suffix: str, payload, raw: bool = False) -> None:
         text = payload if raw else json.dumps(payload)
-        self.pub.send(f"renewvan/heater/air2d/{suffix}", text)
+        self.pub.send(f"renewvan/entity/heater/air2d/{suffix}", text)
 
     def set_status(self, major: int, minor: int, error: int = 0) -> None:
         self.heater.status = [major, minor]

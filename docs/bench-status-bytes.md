@@ -23,7 +23,7 @@ COMPOSE='docker compose -f /opt/renewvan/hub/docker-compose.yml --profile autote
 The deployed image does not log raw status bytes. Run this checkout's Driver in place of it, in the
 same container setup (same device, broker account and `config.ini`), with `-d`. Every poll then logs
 `status <19 bytes>` and every settings read `Settings (0x02) payload: <6 bytes>`. The dashboard keeps
-working: it talks to whatever Driver publishes `renewvan/heater/air2d`.
+working: it talks to whatever Driver publishes `renewvan/entity/heater/air2d`.
 
 ```bash
 # from the driver-autoterm checkout; manifest.json must sit beside the module, as in the image

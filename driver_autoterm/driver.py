@@ -105,7 +105,7 @@ PHASES: dict[tuple[int, int], str] = {
 
 
 def _topic(device_id: str, prop: str) -> str:
-    return f"renewvan/heater/{device_id}/{prop}"
+    return f"renewvan/entity/heater/{device_id}/{prop}"
 
 
 def map_phase(major: int, minor: int) -> str | None:
